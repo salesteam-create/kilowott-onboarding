@@ -3,6 +3,7 @@ import { useParams, useSearchParams, useNavigate, useOutletContext } from 'react
 import { api } from '../api.js';
 import { MODULES, ACCESS_ITEMS, COMPANY_FIELDS, BRAND_FIELDS, STAKEHOLDER_ROLES, AI_BILLING_OPTIONS, accessItemsFor, rid } from '../../shared/catalog.js';
 import { computeSteps, accessSummary, openThreads } from '../../shared/progress.js';
+import ContractAdmin from './ContractAdmin.jsx';
 import { Avatar, Bar, StatusBadge, Icon, Field, Input, Textarea, Select, StatusIco, ACCESS_STATUS, fmtDate, timeAgo, money, useToast } from '../ui.jsx';
 
 const TABS = [
@@ -44,7 +45,7 @@ export default function Detail() {
       {tab === 'overview' && <Overview ob={ob} prog={prog} acc={acc} reload={load} show={show} />}
       {tab === 'setup' && <Setup ob={ob} reload={load} show={show} />}
       {tab === 'responses' && <Responses ob={ob} show={show} />}
-      {tab === 'contract' && <Contract ob={ob} setOb={setOb} reload={load} />}
+      {tab === 'contract' && ((ob.config.contracts || []).length || !(ob.config.clauses || []).length ? <ContractAdmin ob={ob} setOb={setOb} reload={load} show={show} /> : <Contract ob={ob} setOb={setOb} reload={load} />)}
       {tab === 'access' && <Access ob={ob} setOb={setOb} />}
       {tab === 'costs' && <Costs ob={ob} />}
       {toast}
@@ -326,6 +327,12 @@ function Setup({ ob, reload, show }) {
         </div>
       </div>
 
+      {!(c.clauses || []).length ? (
+      <div className="card">
+        <div className="card-title">Contract documents</div>
+        <p className="muted small">{(c.contracts || []).map((d) => d.title).join(', ') || 'None yet'}. Choose documents, fill client details and edit the text in the Contract tab.</p>
+      </div>
+      ) : (
       <div className="card">
         <div className="card-title">Contract clauses</div>
         <p className="muted small">Draft SOW shown to the client clause by clause. Use {'{clientName}'} and {'{agencyName}'} as placeholders.</p>
@@ -344,6 +351,7 @@ function Setup({ ob, reload, show }) {
         ))}
         <button className="btn sm mt-8" onClick={() => cl.add({ id: `c${rid(6)}`, title: '', body: '' })}><Icon.plus />Add clause</button>
       </div>
+      )}
     </div>
   );
 }

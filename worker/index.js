@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { buildConfig, rid } from '../shared/catalog.js';
-import { computeSteps, accessSummary, openThreads } from '../shared/progress.js';
+import { buildConfig, rid, COMPANY_FIELDS, accessItemsFor, looksLikeSecret } from '../shared/catalog.js';
+import { computeSteps, accessSummary, openThreads, isAgreed } from '../shared/progress.js';
+import { CONTRACT_TYPES, typeLabel } from '../shared/contracts.js';
+import { ensureTemplates, latestTemplates, docFromTemplate, threadLabel } from './contractsLib.js';
 import { mountOAuth } from './oauth.js';
 import { mountMcp } from './mcp.js';
 import ASSETS from './assets.gen.js';
@@ -108,11 +110,14 @@ app.put('/api/c/:token/section/:section', async (c) => {
   if (!ob || ob.status === 'archived') return c.json({ error: 'not_found' }, 404);
   const value = await c.req.json();
   const data = ob.data;
+  const before = JSON.parse(JSON.stringify(data));
   if (section === 'access') {
     const cur = data.access || {};
     for (const [k, v] of Object.entries(value || {})) {
       const prev = cur[k] || {};
-      const next = { ...prev, note: typeof v.note === 'string' ? v.note.slice(0, 2000) : prev.note, value: typeof v.value === 'string' ? v.value.slice(0, 500) : prev.value };
+      // Never store anything that looks like a password or key in access fields.
+      const okText = (x) => typeof x === 'string' && !looksLikeSecret(x);
+      const next = { ...prev, note: okText(v.note) ? v.note.slice(0, 2000) : prev.note, value: okText(v.value) ? v.value.slice(0, 500) : prev.value };
       if (v.status && ['pending', 'client_done'].includes(v.status) && prev.status !== 'verified') {
         if (v.status !== prev.status) next.clientAt = now();
         next.status = v.status;
@@ -126,6 +131,7 @@ app.put('/api/c/:token/section/:section', async (c) => {
     data[section] = value;
   }
   await saveData(db, ob, data, ob.status === 'draft' || ob.status === 'sent' ? 'in_progress' : null);
+  await logClientChanges(db, ob, section, before, data);
   return c.json({ ok: true, data });
 });
 
@@ -141,9 +147,58 @@ app.post('/api/c/:token/comments', async (c) => {
   data.threads = data.threads || {};
   data.threads[clauseId] = { resolved: false };
   await saveData(db, ob, data, null);
-  const clause = (ob.config.clauses || []).find((x) => x.id === clauseId);
-  await log(db, ob.id, 'client', `Commented on clause "${clause ? clause.title : clauseId}"`);
+  await log(db, ob.id, 'client', `Commented on "${threadLabel(ob.config, clauseId)}"`);
   return c.json({ ok: true, comments: await getComments(db, ob.id), data });
+});
+
+// Log the client changes the team should hear about (these feed the in-app alerts).
+async function logClientChanges(db, ob, section, before, after) {
+  const msgs = [];
+  if (section === 'access') {
+    for (const [k, v] of Object.entries(after.access || {})) {
+      const prev = (before.access || {})[k] || {};
+      if (v.status === 'client_done' && prev.status !== 'client_done') {
+        const item = accessItemsFor(ob.config).find((a) => a.id === k);
+        msgs.push(`Marked access as granted: ${item ? item.label || k : k}`);
+      }
+    }
+  } else if (section === 'costs') {
+    for (const [k, v] of Object.entries(after.costs || {})) {
+      const prev = (before.costs || {})[k] || {};
+      if (v.decision && v.decision !== prev.decision) {
+        const line = (ob.config.costs || []).find((x) => x.id === k);
+        msgs.push(`${v.decision === 'approved' ? 'Approved' : v.decision === 'declined' ? 'Declined' : 'Updated'} third-party cost: ${line ? line.name : k}`);
+      }
+    }
+  } else if (section === 'ai') {
+    if ((after.ai || {}).approved && !(before.ai || {}).approved) msgs.push('Approved the AI usage estimate');
+  } else if (section === 'company') {
+    const req = COMPANY_FIELDS.filter((f) => f.required);
+    const full = (d) => req.every((f) => String((d.company || {})[f.key] || '').trim());
+    if (full(after) && !full(before)) msgs.push('Completed company and invoicing details');
+  } else if (section === 'ack') {
+    if ((after.ack || {}).commercials && !(before.ack || {}).commercials) msgs.push('Accepted the commercials and milestones');
+  } else if (section === 'brand') {
+    if ((after.brand || {}).done && !(before.brand || {}).done) msgs.push('Finished the brand and context step');
+  }
+  for (const m of msgs.slice(0, 10)) await log(db, ob.id, 'client', m);
+}
+
+app.post('/api/c/:token/contracts/:doc/agree', async (c) => {
+  const db = c.env.DB;
+  const ob = await getByToken(db, c.req.param('token'));
+  if (!ob || ob.status === 'archived') return c.json({ error: 'not_found' }, 404);
+  const doc = (ob.config.contracts || []).find((d) => d.id === c.req.param('doc'));
+  if (!doc) return c.json({ error: 'not_found' }, 404);
+  const { agreed, name } = await c.req.json();
+  const data = ob.data;
+  data.contract = data.contract || {};
+  data.contract.agreed = data.contract.agreed || {};
+  if (agreed) data.contract.agreed[doc.id] = { at: now(), name: String(name || '').slice(0, 80) };
+  else delete data.contract.agreed[doc.id];
+  await saveData(db, ob, data, ob.status === 'draft' || ob.status === 'sent' ? 'in_progress' : null);
+  await log(db, ob.id, 'client', agreed ? `Agreed to the ${doc.title}` : `Withdrew agreement to the ${doc.title}`);
+  return c.json({ ok: true, data });
 });
 
 app.post('/api/c/:token/submit', async (c) => {
@@ -323,6 +378,11 @@ app.post('/api/admin/onboardings', async (c) => {
   const agency = await getAgency(db);
   const config = buildConfig({ ...body, agency });
   if (body.prefill) Object.assign(config, body.prefill);
+  // Full contract documents replace the old clause list for new onboardings.
+  const wanted = Array.isArray(body.contracts) ? body.contracts : CONTRACT_TYPES.filter((t) => t.defaultOn).map((t) => t.type);
+  const tpls = await latestTemplates(db);
+  config.contracts = tpls.filter((t) => wanted.includes(t.type)).map(docFromTemplate);
+  config.clauses = [];
   const id = rid(10), token = rid(24), t = now();
   const ownerId = body.ownerId || c.get('user').id;
   await db.prepare('INSERT INTO onboardings (id, token, client_name, project_name, status, config, data, created_at, updated_at, owner_id) VALUES (?,?,?,?,?,?,?,?,?,?)')
@@ -345,6 +405,8 @@ app.put('/api/admin/onboardings/:id/config', async (c) => {
   const config = await c.req.json();
   // The setup editor works on the client-facing config; keep internal notes unless explicitly sent.
   if (!config.internal && ob.config.internal) config.internal = ob.config.internal;
+  // Contract documents are managed through their own endpoints; never overwrite them from the setup editor.
+  config.contracts = ob.config.contracts || [];
   await db.prepare('UPDATE onboardings SET config = ?, client_name = ?, project_name = ?, updated_at = ? WHERE id = ?')
     .bind(JSON.stringify(config), config.clientName || ob.client_name, config.projectName || ob.project_name, now(), ob.id).run();
   await log(db, ob.id, actor(c), 'Updated the onboarding setup');
@@ -411,8 +473,7 @@ app.put('/api/admin/onboardings/:id/threads/:clause', async (c) => {
   data.threads = data.threads || {};
   data.threads[c.req.param('clause')] = { resolved: !!resolved, by: actor(c), at: now() };
   await saveData(db, ob, data, null);
-  const clause = (ob.config.clauses || []).find((x) => x.id === c.req.param('clause'));
-  await log(db, ob.id, actor(c), `${resolved ? 'Resolved' : 'Reopened'} discussion on "${clause ? clause.title : c.req.param('clause')}"`);
+  await log(db, ob.id, actor(c), `${resolved ? 'Resolved' : 'Reopened'} discussion on "${threadLabel(ob.config, c.req.param('clause'))}"`);
   return c.json({ ok: true, data });
 });
 
@@ -432,6 +493,118 @@ app.delete('/api/admin/onboardings/:id', async (c) => {
     db.prepare('DELETE FROM activity WHERE onboarding_id = ?').bind(id),
     db.prepare('DELETE FROM onboardings WHERE id = ?').bind(id),
   ]);
+  return c.json({ ok: true });
+});
+
+// ---------- contract library ----------
+app.get('/api/admin/templates', async (c) => c.json(await latestTemplates(c.env.DB)));
+
+app.get('/api/admin/templates/:type/versions', async (c) => {
+  await ensureTemplates(c.env.DB);
+  const rows = (await c.env.DB.prepare('SELECT id, type, title, version, notes, created_by, created_at FROM contract_templates WHERE type = ? ORDER BY version DESC').bind(c.req.param('type')).all()).results;
+  return c.json(rows);
+});
+
+app.get('/api/admin/templates/version/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT * FROM contract_templates WHERE id = ?').bind(c.req.param('id')).first();
+  return row ? c.json(row) : c.json({ error: 'not_found' }, 404);
+});
+
+app.post('/api/admin/templates/:type', requireAdmin, async (c) => {
+  const db = c.env.DB;
+  const type = c.req.param('type');
+  if (!CONTRACT_TYPES.some((t) => t.type === type)) return c.json({ error: 'Unknown contract type.' }, 400);
+  const { body, notes, title } = await c.req.json();
+  if (!body || String(body).length < 50) return c.json({ error: 'The template text is empty.' }, 400);
+  if (String(body).length > 200000) return c.json({ error: 'The template is too long.' }, 400);
+  const cur = (await latestTemplates(db)).find((t) => t.type === type);
+  const version = cur ? cur.version + 1 : 1;
+  const entity = cur ? cur.entity : (type === 'partnership' ? 'norway' : 'india');
+  const id = rid(12);
+  await db.prepare('INSERT INTO contract_templates (id, type, title, entity, version, body, notes, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(id, type, String(title || (cur && cur.title) || typeLabel(type)).slice(0, 120), entity, version, String(body), String(notes || '').slice(0, 1000), actor(c), now()).run();
+  return c.json({ ok: true, id, version });
+});
+
+// ---------- contract documents per onboarding ----------
+async function saveConfig(db, ob) {
+  await db.prepare('UPDATE onboardings SET config = ?, updated_at = ? WHERE id = ?').bind(JSON.stringify(ob.config), now(), ob.id).run();
+}
+
+app.post('/api/admin/onboardings/:id/contracts', async (c) => {
+  const db = c.env.DB;
+  const ob = await getById(db, c.req.param('id'));
+  if (!ob) return c.json({ error: 'not_found' }, 404);
+  const { type } = await c.req.json();
+  const tpl = (await latestTemplates(db)).find((t) => t.type === type);
+  if (!tpl) return c.json({ error: 'Unknown contract type.' }, 400);
+  ob.config.contracts = ob.config.contracts || [];
+  if (ob.config.contracts.some((d) => d.type === type)) return c.json({ error: `The ${tpl.title} is already added.` }, 400);
+  const doc = docFromTemplate(tpl);
+  const order = CONTRACT_TYPES.map((t) => t.type);
+  ob.config.contracts = [...ob.config.contracts, doc].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+  await saveConfig(db, ob);
+  await log(db, ob.id, actor(c), `Added the ${tpl.title} (template v${tpl.version})`);
+  return c.json({ ok: true, config: ob.config });
+});
+
+app.put('/api/admin/onboardings/:id/contracts/:doc', async (c) => {
+  const db = c.env.DB;
+  const ob = await getById(db, c.req.param('id'));
+  if (!ob) return c.json({ error: 'not_found' }, 404);
+  const doc = (ob.config.contracts || []).find((d) => d.id === c.req.param('doc'));
+  if (!doc) return c.json({ error: 'not_found' }, 404);
+  const { vars, body, effectiveDate, resetToTemplate } = await c.req.json();
+  let textChanged = false;
+  if (vars && typeof vars === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(vars)) if (/^[a-z0-9_]{1,40}$/.test(k)) clean[k] = String(v ?? '').slice(0, 20000);
+    if (JSON.stringify(clean) !== JSON.stringify(doc.vars || {})) { doc.vars = clean; textChanged = true; }
+  }
+  if (effectiveDate !== undefined && effectiveDate !== doc.effectiveDate) { doc.effectiveDate = effectiveDate || null; textChanged = true; }
+  if (typeof body === 'string' && body !== doc.body) {
+    if (body.length < 50 || body.length > 200000) return c.json({ error: 'The document text is empty or too long.' }, 400);
+    doc.body = body; doc.edited = true; textChanged = true;
+  }
+  if (resetToTemplate) {
+    const tpl = (await latestTemplates(db)).find((t) => t.type === doc.type);
+    if (tpl) { doc.body = tpl.body; doc.templateId = tpl.id; doc.version = tpl.version; doc.edited = false; textChanged = true; }
+  }
+  if (textChanged) {
+    doc.updatedAt = now();
+    await saveConfig(db, ob);
+    const wasAgreed = ((ob.data.contract || {}).agreed || {})[doc.id];
+    await log(db, ob.id, actor(c), `Edited the ${doc.title}${wasAgreed ? ' (the client needs to agree again)' : ''}`);
+  }
+  return c.json({ ok: true, config: ob.config });
+});
+
+app.delete('/api/admin/onboardings/:id/contracts/:doc', async (c) => {
+  const db = c.env.DB;
+  const ob = await getById(db, c.req.param('id'));
+  if (!ob) return c.json({ error: 'not_found' }, 404);
+  const doc = (ob.config.contracts || []).find((d) => d.id === c.req.param('doc'));
+  if (!doc) return c.json({ error: 'not_found' }, 404);
+  ob.config.contracts = ob.config.contracts.filter((d) => d.id !== doc.id);
+  await saveConfig(db, ob);
+  await log(db, ob.id, actor(c), `Removed the ${doc.title}`);
+  return c.json({ ok: true, config: ob.config });
+});
+
+// ---------- in-app alerts (client activity) ----------
+app.get('/api/admin/notifications', async (c) => {
+  const db = c.env.DB;
+  const u = c.get('user');
+  const rows = (await db.prepare(`SELECT a.id, a.onboarding_id, a.message, a.created_at, o.client_name, o.project_name, o.owner_id
+    FROM activity a JOIN onboardings o ON o.id = a.onboarding_id
+    WHERE a.actor = 'client' AND o.status != 'archived' ORDER BY a.created_at DESC LIMIT 60`).all()).results;
+  const seen = u.notif_seen_at || '';
+  const items = rows.map((r) => ({ id: r.id, onboardingId: r.onboarding_id, clientName: r.client_name, projectName: r.project_name, message: r.message, at: r.created_at, mine: r.owner_id === u.id, unread: r.created_at > seen }));
+  return c.json({ items, unread: items.filter((x) => x.unread).length, seenAt: seen || null });
+});
+
+app.post('/api/admin/notifications/seen', async (c) => {
+  await c.env.DB.prepare('UPDATE users SET notif_seen_at = ? WHERE id = ?').bind(now(), c.get('user').id).run();
   return c.json({ ok: true });
 });
 

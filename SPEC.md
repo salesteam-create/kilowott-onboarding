@@ -66,3 +66,15 @@ Modules: SEO, Paid Ads, Social Media, Website Build, E-commerce (Shopify), HubSp
 - Hosting choice (Cloudflare vs Railway vs Vercel).
 - Branding reference screenshot.
 - AI cost structure from recent proposals (Aslan, Mangalore) to model the AI usage section.
+
+
+## Contracts, alerts and credential warning (v1.3)
+
+- Templates: table `contract_templates` (type, title, entity, version, body, notes, created_by). Latest version per type is current. Seeded from `contracts/*.md` via `shared/contractSeeds.js` when the table is empty. Entities: India (Kilowott Agency Private Limited, Caleb Fernandez, Director) for MSA, SOW, NDA, DPA; Norway (Kilowott AS, Judah Ben Fernandez, Byråleder) for the Partnership Agreement.
+- Template format: `## Heading` = commentable section; `1.2 text` clause; `- text` bullet; `| a | b |` table; `[[signatures]]`; `{{key}}` or `{{key|default}}` placeholders. Placeholder catalogue and rendering in `shared/contracts.js`.
+- Per onboarding: `config.contracts[] = {id, type, title, entity, templateId, version, body, vars, effectiveDate, addedAt, updatedAt, edited}`. Values resolve as: team value for this client > value from the onboarding (company details, scope, fee, milestones) > template default > highlighted as "to be confirmed".
+- Comments use `clause_id = "<docId>:<sectionId>"` with the existing thread resolve flow. Agreement: `data.contract.agreed[docId] = {at, name}`; valid only if later than the document's `updatedAt`. Contract step is done when every document is agreed and no thread is open. Onboardings created before v1.3 keep the old clause view.
+- API: `GET /api/admin/templates`, `GET /api/admin/templates/:type/versions`, `GET /api/admin/templates/version/:id`, `POST /api/admin/templates/:type` (admins), `POST|PUT|DELETE /api/admin/onboardings/:id/contracts[/:doc]`, `POST /api/c/:token/contracts/:doc/agree`.
+- Alerts: client actions are written to `activity` with actor `client`; `GET /api/admin/notifications` returns the latest 60 with unread state from `users.notif_seen_at`; `POST /api/admin/notifications/seen`.
+- Credential warning: `looksLikeSecret()` in `shared/catalog.js`, used in the client UI and in the access save route.
+- Claude connector: `create_onboarding` accepts `contracts` (default msa + sow); `get_onboarding` returns contract documents and agreement state, and labels discussions by document and section.

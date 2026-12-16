@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/embed-assets.mjs",
+    "build": "node scripts/build-contracts.mjs && vite build && node scripts/embed-assets.mjs",
     "deploy": "npm run build && wrangler deploy",
     "db:init": "wrangler d1 execute kilowott-onboarding --remote --file=schema.sql",
     "start": "node server/node.js"

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../api.js';
 import { MODULES } from '../../shared/catalog.js';
+import { CONTRACT_TYPES } from '../../shared/contracts.js';
 import { Field, Input, Textarea, Select, Icon } from '../ui.jsx';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'AED', 'SEK', 'AUD', 'CAD'];
@@ -25,7 +26,7 @@ export default function NewOnboarding() {
 // ---------------- Manual ----------------
 function Manual({ users, me }) {
   const nav = useNavigate();
-  const [f, setF] = useState({ clientName: '', projectName: '', modules: [], engagement: 'project', currency: 'USD', scope: '', ownerId: me.id });
+  const [f, setF] = useState({ clientName: '', projectName: '', modules: [], engagement: 'project', currency: 'USD', scope: '', ownerId: me.id, contracts: CONTRACT_TYPES.filter((t) => t.defaultOn).map((t) => t.type) });
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   const toggle = (id) => setF((s) => ({ ...s, modules: s.modules.includes(id) ? s.modules.filter((m) => m !== id) : [...s.modules, id] }));
@@ -56,6 +57,20 @@ function Manual({ users, me }) {
               <div className="t">{m.label}</div><div className="d">{m.blurb}</div>
             </button>
           ))}
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-title">Contract documents</div>
+        <p className="muted small">The client reviews and comments on the full documents in the portal. MSA and SOW cover most projects. You can add or remove documents later.</p>
+        <div className="mod-grid">
+          {CONTRACT_TYPES.map((t) => {
+            const on = f.contracts.includes(t.type);
+            return (
+              <button type="button" key={t.type} className={`mod ${on ? 'on' : ''}`} onClick={() => setF((s) => ({ ...s, contracts: on ? s.contracts.filter((x) => x !== t.type) : [...s.contracts, t.type] }))}>
+                <div className="t">{t.label}</div><div className="d">{t.hint}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
       <div className="card">

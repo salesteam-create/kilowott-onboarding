@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS users (
   invite_token TEXT,
   invite_expires TEXT,
   api_key_enc TEXT,
+  notif_seen_at TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   last_login TEXT
@@ -75,3 +76,16 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   revoked INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS contract_templates (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  notes TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tpl_type ON contract_templates(type, version);

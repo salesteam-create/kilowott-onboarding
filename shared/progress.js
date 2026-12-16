@@ -20,6 +20,13 @@ export function openThreads(config, data, comments) {
   return Object.keys(byClause).filter((cid) => !(threads[cid] && threads[cid].resolved));
 }
 
+// A document counts as agreed only if the client agreed after its last edit by the team.
+export function isAgreed(doc, data = {}) {
+  const a = ((data.contract || {}).agreed || {})[doc.id];
+  if (!a || !a.at) return false;
+  return !doc.updatedAt || a.at >= doc.updatedAt;
+}
+
 export function computeSteps(config, data = {}, comments = []) {
   const steps = [];
   const items = accessItemsFor(config);
@@ -36,6 +43,13 @@ export function computeSteps(config, data = {}, comments = []) {
       }
       case 'contract': {
         const open = openThreads(config, data, comments).length;
+        if ((config.contracts || []).length) {
+          const docs = config.contracts;
+          const n = docs.filter((d) => isAgreed(d, data)).length;
+          done = n === docs.length && open === 0;
+          detail = open ? `${open} open discussion${open > 1 ? 's' : ''}` : `${n}/${docs.length} documents agreed`;
+          break;
+        }
         done = !!(data.contract && data.contract.reviewed) && open === 0;
         detail = open ? `${open} open discussion${open > 1 ? 's' : ''}` : (data.contract && data.contract.reviewed ? 'Reviewed' : 'Not reviewed yet');
         break;

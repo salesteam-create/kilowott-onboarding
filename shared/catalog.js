@@ -310,3 +310,19 @@ export function accessItemsFor(config) {
   const base = (config.access || []).map((id) => ACCESS_ITEMS.find((a) => a.id === id)).filter(Boolean);
   return [...base, ...(config.customAccess || [])];
 }
+
+// Flags text that looks like a password or secret, so the client can be warned before saving it.
+const SECRET_PATTERNS = [
+  /\b(pass(word|wd)?|pwd|pw|passcode|pin|passord)\s*[:=\-]?\s*\S{4,}/i,
+  /\b(api[\s_-]?key|secret|token|private[\s_-]?key|client[\s_-]?secret)\s*[:=]\s*\S{8,}/i,
+  /\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{10,}/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\b(user(name)?|login|email)\s*[:=]\s*\S+\s*[,;/|]?\s*(pass(word)?|pw|pwd)\s*[:=]?\s*\S{4,}/i,
+];
+export function looksLikeSecret(text) {
+  const t = String(text || '');
+  if (t.length < 6) return false;
+  return SECRET_PATTERNS.some((re) => re.test(t));
+}

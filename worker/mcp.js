@@ -6,7 +6,8 @@ import {
   MODULES, ACCESS_ITEMS, MILESTONE_TEMPLATES, COST_TEMPLATES, AI_TEMPLATES, AI_BILLING_OPTIONS, COMPANY_FIELDS,
   buildConfig, rid, accessItemsFor,
 } from '../shared/catalog.js';
-import { computeSteps, accessSummary, openThreads } from '../shared/progress.js';
+import { computeSteps, accessSummary, openThreads, isAgreed } from '../shared/progress.js';
+import { latestTemplates, docFromTemplate, threadLabel } from './contractsLib.js';
 import { userFromBearer, baseUrl } from './oauth.js';
 
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -69,6 +70,7 @@ const TOOLS = [
         engagement: { type: 'string', enum: ['project', 'retainer'] },
         currency: { type: 'string', description: 'ISO code, e.g. USD, EUR, GBP, INR.' },
         totalFee: { type: 'string', description: 'Total fee (monthly fee for retainers), digits only. Empty if not stated.' },
+        contracts: { type: 'array', items: { type: 'string', enum: ['msa', 'sow', 'nda', 'dpa', 'partnership'] }, description: 'Contract documents to send for review. Default msa + sow. Add dpa when Kilowott will process personal data for an EU/EEA client, nda only if requested, partnership only for equity deals.' },
         scope: arr(s, 'Scope of work as short client-facing bullet points.'),
         timeline: s,
         milestones: arr({ type: 'object', required: ['name'], properties: { name: s, percent: { type: 'string', description: 'Digits, or empty.' }, trigger: { type: 'string', description: 'When it is invoiced.' } } }, 'Invoicing milestones from the proposal. Omit to use the Kilowott defaults.'),
@@ -194,11 +196,11 @@ const HANDLERS = {
       aiCosts: c.ai && c.ai.enabled ? { lines: c.ai.lines.map((l) => ({ tool: l.tool, useCase: l.useCase, low: l.low, expected: l.expected, high: l.high })), cap: c.ai.cap || null, approvedByClient: !!(d.ai && d.ai.approved) } : null,
       access: accessItemsFor(c).map((i) => ({ id: i.id, label: i.label, group: i.group, status: (st[i.id] && st[i.id].status) || 'pending' })),
       openContractDiscussions: open.map((cid) => {
-        const cl = (c.clauses || []).find((x) => x.id === cid);
         const thread = comments.filter((x) => x.clause_id === cid);
         const last = thread[thread.length - 1];
-        return { clause: cl ? cl.title : cid, comments: thread.length, lastFrom: last.author === 'client' ? 'client' : 'Kilowott', lastComment: last.body.slice(0, 600) };
+        return { clause: threadLabel(c, cid), comments: thread.length, lastFrom: last.author === 'client' ? 'client' : 'Kilowott', lastComment: last.body.slice(0, 600) };
       }),
+      contractDocuments: (c.contracts || []).map((x) => ({ document: x.title, templateVersion: x.version, editedForClient: !!x.edited, agreedByClient: isAgreed(x, d) })),
       invoicingDetails: { completed: COMPANY_FIELDS.filter((f) => f.required).every((f) => String(company[f.key] || '').trim()), note: 'Values stay in the portal.' },
       internalBrief: brief(ob),
       submittedAt: d.submittedAt || null, updatedAt: ob.updated_at,
@@ -228,6 +230,9 @@ const HANDLERS = {
     const ai = a.aiCosts && Array.isArray(a.aiCosts.lines) && a.aiCosts.lines.length ? a.aiCosts : null;
     if (ai) config.ai = { ...config.ai, enabled: true, lines: ai.lines.slice(0, 20).map((l) => ({ id: rid(), tool: str(l.tool, 120), useCase: str(l.useCase, 300), low: digits(l.low), expected: digits(l.expected), high: digits(l.high) })), cap: digits(ai.suggestedCap), billing: AI_BILLING_OPTIONS[1], alert: '80',
       note: 'AI usage depends on volume and changes month to month. These are estimates based on the planned scope. We review actual usage with you every month and refine the estimate.' };
+    const wanted = Array.isArray(a.contracts) && a.contracts.length ? a.contracts.map(String) : ['msa', 'sow'];
+    config.contracts = (await latestTemplates(db)).filter((x) => wanted.includes(x.type)).map(docFromTemplate);
+    config.clauses = [];
     config.internal = { aiBrief: {
       summary: str(a.summary, 2000), clientQuestions: list(a.clientQuestions, 30, 600), internalNotes: list(a.internalNotes, 30, 600), contractFlags: list(a.contractFlags, 30, 600),
       accessReasons: reasons, by: user.name, at: now(), fileName: str(a.sourceDocument, 200) || null, via: 'Claude connector',
@@ -240,7 +245,7 @@ const HANDLERS = {
     return {
       id, status: 'draft', portalLink: `${base}/admin/o/${id}?tab=setup`,
       created: { services: modules, accessItems: accessItemsFor(config).length, milestones: config.milestones.length, thirdPartyCosts: config.costs.length, aiCostSection: !!config.ai.enabled, clientQuestions: config.internal.aiBrief.clientQuestions.length },
-      nextSteps: 'Open the portal link, review the setup and contract clauses, then send the client link from the onboarding page.',
+      nextSteps: 'Open the portal link, review the setup and the contract documents (MSA and SOW are added by default), then send the client link from the onboarding page.',
     };
   },
 

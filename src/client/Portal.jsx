@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { COMPANY_FIELDS, BRAND_FIELDS, STAKEHOLDER_ROLES, PAYMENT_RATIONALE, FOOTNOTES, accessItemsFor, fillPlaceholders } from '../../shared/catalog.js';
+import { COMPANY_FIELDS, BRAND_FIELDS, STAKEHOLDER_ROLES, PAYMENT_RATIONALE, FOOTNOTES, accessItemsFor, fillPlaceholders, looksLikeSecret } from '../../shared/catalog.js';
 import { computeSteps } from '../../shared/progress.js';
+import ContractDoc from '../ContractDoc.jsx';
 import { Icon, Logo, Field, Input, Textarea, Select, Bar, StatusIco, ACCESS_STATUS, useAutosave, SaveStatus, money, timeAgo, fmtDate, useToast } from '../ui.jsx';
 
 export default function Portal() {
@@ -176,7 +177,104 @@ function Company({ ob, saveSection, stepIndex }) {
 }
 
 // ---------------- Contract ----------------
-function Contract({ ob, setOb, base, saveSection, stepIndex, show }) {
+function Contract(props) {
+  return (props.ob.config.contracts || []).length ? <ContractDocs {...props} /> : <LegacyContract {...props} />;
+}
+
+function ContractDocs({ ob, setOb, base, stepIndex, show }) {
+  const docs = ob.config.contracts;
+  const [active, setActive] = useState(docs[0].id);
+  const [open, setOpen] = useState({});
+  const [draft, setDraft] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState(() => localStorage.getItem('kw_client_name') || ((ob.data.people || {}).primary || {}).name || (ob.data.company || {}).signatoryName || '');
+  const doc = docs.find((d) => d.id === active) || docs[0];
+  const threads = ob.data.threads || {};
+  const byKey = {};
+  ob.comments.forEach((c) => { (byKey[c.clause_id] = byKey[c.clause_id] || []).push(c); });
+  const openIn = (d) => Object.keys(byKey).filter((k) => k.startsWith(d.id + ':') && !(threads[k] && threads[k].resolved)).length;
+  const agreedAt = (d) => { const a = ((ob.data.contract || {}).agreed || {})[d.id]; return a && a.at && (!d.updatedAt || a.at >= d.updatedAt) ? a : null; };
+  const needName = () => { if (!name.trim()) { alert('Please add your name first, so our team knows who is writing.'); return true; } localStorage.setItem('kw_client_name', name); return false; };
+  async function send(key) {
+    const body = (draft[key] || '').trim(); if (!body || needName()) return;
+    if (looksLikeSecret(body) && !confirm('This looks like it contains a password or key. Comments are not a safe place for those. Send anyway?')) return;
+    const r = await api.post(`${base}/comments`, { clauseId: key, body, name });
+    setOb((o) => ({ ...o, comments: r.comments, data: r.data }));
+    setDraft({ ...draft, [key]: '' });
+    show('Comment sent to Kilowott');
+  }
+  async function agree(d, val) {
+    if (val && needName()) return;
+    setBusy(true);
+    try {
+      const r = await api.post(`${base}/contracts/${d.id}/agree`, { agreed: val, name });
+      setOb((o) => ({ ...o, data: r.data }));
+      show(val ? `Thanks. You agreed to the ${d.title}.` : 'Agreement withdrawn');
+    } finally { setBusy(false); }
+  }
+  const openHere = openIn(doc);
+  const ag = agreedAt(doc);
+  const edited = doc.updatedAt && ((ob.data.contract || {}).agreed || {})[doc.id] && !ag;
+  return (
+    <>
+      <StepHead n={stepIndex + 1} title={<>Contract <em>review</em></>}>These are the full draft agreements for your project. Read each one, comment on any section you want to discuss, and our team will reply here. When you are happy with a document, mark it as agreed. We send the final versions for signature once everything is agreed.</StepHead>
+      <div className="card flat mb-16">
+        <div className="row between wrap">
+          <div className="doc-tabs">
+            {docs.map((d) => {
+              const n = openIn(d), a = agreedAt(d);
+              return (
+                <button key={d.id} className={`doc-tab ${d.id === doc.id ? 'on' : ''}`} onClick={() => setActive(d.id)}>
+                  {d.title}
+                  {n ? <span className="badge amber">{n}</span> : a ? <span className="badge green">Agreed</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className="row no-print"><span className="small muted">Commenting as</span><input className="input sm" style={{ width: 180 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" /></div>
+        </div>
+      </div>
+      {edited && <div className="callout amber mb-16">Kilowott updated this document after you agreed to it. Please read it again and confirm.</div>}
+      <div className="card doc-card">
+        <div className="row between mb-16 no-print">
+          <div className="muted small">{openHere ? `${openHere} open discussion${openHere > 1 ? 's' : ''} in this document` : 'No open discussions in this document'}</div>
+          <button className="btn sm" onClick={() => window.print()}>Print or save as PDF</button>
+        </div>
+        <h2 className="doc-title">{doc.title}</h2>
+        <ContractDoc
+          doc={doc} config={ob.config} data={ob.data}
+          sectionHead={(sec) => {
+            const key = `${doc.id}:${sec.id}`, cs = byKey[key] || [];
+            const res = threads[key] && threads[key].resolved;
+            return (
+              <button className={`btn sm ghost no-print ${cs.length ? '' : 'faint'}`} onClick={() => setOpen({ ...open, [key]: !(open[key] ?? cs.length > 0) })}>
+                {cs.length ? (res ? <span className="badge green">Resolved</span> : <span className="badge amber">{cs.length} comment{cs.length > 1 ? 's' : ''}</span>) : 'Comment'}
+              </button>
+            );
+          }}
+          sectionFoot={(sec) => {
+            const key = `${doc.id}:${sec.id}`, cs = byKey[key] || [];
+            if (!(open[key] ?? cs.length > 0)) return null;
+            return (
+              <div className="thread no-print">
+                {cs.map((m) => <div key={m.id} className={`msg ${m.author === 'kilowott' ? 'kw' : ''}`}><div className="who">{m.author === 'kilowott' ? `${m.author_name} · Kilowott` : m.author_name}<span className="when">{timeAgo(m.created_at)}</span></div><div className="body">{m.body}</div></div>)}
+                <textarea className="textarea" rows={2} placeholder={cs.length ? 'Reply…' : `Question or change request about "${sec.heading || 'this section'}"…`} value={draft[key] || ''} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+                <SecretWarning text={draft[key]} />
+                <button className="btn sm primary mt-8" onClick={() => send(key)} disabled={!(draft[key] || '').trim()}>Send comment</button>
+              </div>
+            );
+          }}
+        />
+      </div>
+      <label className={`checkrow mt-16 no-print ${openHere ? 'disabled' : ''}`}>
+        <input type="checkbox" disabled={busy || (!!openHere && !ag)} checked={!!ag} onChange={(e) => agree(doc, e.target.checked)} />
+        <span><b>I have read the {doc.title} and agree to it.</b><div className="muted small">{openHere && !ag ? 'You can agree once the open discussions on this document are resolved.' : ag ? `Agreed by ${ag.name || 'you'} ${timeAgo(ag.at)}.` : 'This is not a signature. We send the final version for signature once every document is agreed.'}</div></span>
+      </label>
+    </>
+  );
+}
+
+function LegacyContract({ ob, setOb, base, saveSection, stepIndex, show }) {
   const [open, setOpen] = useState({});
   const [draft, setDraft] = useState({});
   const [name, setName] = useState(() => localStorage.getItem('kw_client_name') || ((ob.data.people || {}).primary || {}).name || (ob.data.company || {}).signatoryName || '');
@@ -221,6 +319,7 @@ function Contract({ ob, setOb, base, saveSection, stepIndex, show }) {
                 <div className="thread">
                   {cs.map((m) => <div key={m.id} className={`msg ${m.author === 'kilowott' ? 'kw' : ''}`}><div className="who">{m.author === 'kilowott' ? `${m.author_name} · Kilowott` : m.author_name}<span className="when">{timeAgo(m.created_at)}</span></div><div className="body">{m.body}</div></div>)}
                   <textarea className="textarea" rows={2} placeholder={cs.length ? 'Reply…' : 'Have a question or want to suggest a change? Write it here…'} value={draft[cl.id] || ''} onChange={(e) => setDraft({ ...draft, [cl.id]: e.target.value })} />
+                  <SecretWarning text={draft[cl.id]} />
                   <button className="btn sm primary mt-8" onClick={() => send(cl.id)} disabled={!(draft[cl.id] || '').trim()}>Send comment</button>
                 </div>
               </>
@@ -405,8 +504,8 @@ function Access({ ob, saveSection, stepIndex }) {
                     {a.why && <div className="why">{fillPlaceholders(a.why, ob.config)}</div>}
                     {(a.steps || []).length > 0 && <ol>{a.steps.filter(Boolean).map((x, i) => <li key={i}>{fillPlaceholders(x, ob.config)}</li>)}</ol>}
                     <div className="form-grid">
-                      {a.ask && <Field label={a.ask}><Input value={lv.value ?? s.value} onChange={(v) => setLocal({ ...local, [a.id]: { ...lv, value: v } })} onBlur={() => lv.value !== undefined && save(a.id, { value: lv.value })} /></Field>}
-                      <Field label="Notes for our team (optional)"><Input value={lv.note ?? s.note} onChange={(v) => setLocal({ ...local, [a.id]: { ...lv, note: v } })} onBlur={() => lv.note !== undefined && save(a.id, { note: lv.note })} /></Field>
+                      {a.ask && <Field label={a.ask}><Input value={lv.value ?? s.value} onChange={(v) => setLocal({ ...local, [a.id]: { ...lv, value: v } })} onBlur={() => lv.value !== undefined && !looksLikeSecret(lv.value) && save(a.id, { value: lv.value })} /><SecretWarning text={lv.value} blocked /></Field>}
+                      <Field label="Notes for our team (optional)"><Input value={lv.note ?? s.note} onChange={(v) => setLocal({ ...local, [a.id]: { ...lv, note: v } })} onBlur={() => lv.note !== undefined && !looksLikeSecret(lv.note) && save(a.id, { note: lv.note })} /><SecretWarning text={lv.note} blocked /></Field>
                     </div>
                     {status === 'verified' || status === 'na' ? <span className="badge green">Confirmed by Kilowott</span> : (
                       <div className="row">
@@ -438,6 +537,7 @@ function Brand({ ob, saveSection, stepIndex }) {
         {BRAND_FIELDS.map((f) => (
           <Field key={f.key} label={f.label} hint={f.hint}>
             {f.type === 'textarea' ? <Textarea value={v[f.key]} onChange={(x) => update({ [f.key]: x })} rows={3} /> : <Input value={v[f.key]} onChange={(x) => update({ [f.key]: x })} placeholder="https://" />}
+            <SecretWarning text={v[f.key]} />
           </Field>
         ))}
       </div>
@@ -509,7 +609,7 @@ function Kickoff({ ob, saveSection, base, setOb, prog, go, stepIndex, show }) {
         <div className="row between mb-16"><div className="card-title" style={{ margin: 0 }}>Kickoff call</div><SaveStatus status={status} /></div>
         {ob.config.kickoffLink && <a className="btn red mb-16" href={ob.config.kickoffLink} target="_blank" rel="noreferrer">Book your kickoff call</a>}
         <Field label="Preferred days and times for kickoff"><Input value={v.times} onChange={(x) => update({ times: x })} placeholder="e.g. Tue or Thu afternoons" /></Field>
-        <Field label="Anything you want to cover in the kickoff?"><Textarea value={v.questions} onChange={(x) => update({ questions: x })} rows={3} /></Field>
+        <Field label="Anything you want to cover in the kickoff?"><Textarea value={v.questions} onChange={(x) => update({ questions: x })} rows={3} /><SecretWarning text={v.questions} /></Field>
       </div>
       {!submitted && (
         <div className="card flat mt-16 row between wrap">
@@ -522,3 +622,13 @@ function Kickoff({ ob, saveSection, base, setOb, prog, go, stepIndex, show }) {
 }
 
 const STEPS = { welcome: Welcome, company: Company, contract: Contract, commercials: Commercials, costs: Costs, ai: AiCosts, access: Access, brand: Brand, stakeholders: People, kickoff: Kickoff };
+
+// Warns when someone types what looks like a password or API key. Access must be granted by invitation, never by sharing logins.
+function SecretWarning({ text, blocked }) {
+  if (!looksLikeSecret(text)) return null;
+  return (
+    <div className="secret-warn" role="alert">
+      <b>This looks like a password or key.</b> Please do not share logins here. Invite our team with the steps above instead{blocked ? ', and remove it from this field. It has not been saved.' : '. If we really need a credential, we will send you a secure password manager link.'}
+    </div>
+  );
+}
