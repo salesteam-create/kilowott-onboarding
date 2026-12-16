@@ -9,17 +9,23 @@ import NewOnboarding from './admin/NewOnboarding.jsx';
 import Detail from './admin/Detail.jsx';
 import Settings from './admin/Settings.jsx';
 import Portal from './client/Portal.jsx';
+import Invite from './admin/Invite.jsx';
+import Team from './admin/Team.jsx';
+import Profile from './admin/Profile.jsx';
 
 createRoot(document.getElementById('root')).render(
   <BrowserRouter>
     <Routes>
       <Route path="/" element={<Navigate to="/admin" replace />} />
       <Route path="/admin/login" element={<Login />} />
+      <Route path="/admin/invite/:token" element={<Invite />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="new" element={<NewOnboarding />} />
         <Route path="o/:id" element={<Detail />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="team" element={<Team />} />
+        <Route path="profile" element={<Profile />} />
       </Route>
       <Route path="/o/:token" element={<Portal />} />
       <Route path="*" element={<div className="empty"><h2>Page not found</h2></div>} />

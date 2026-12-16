@@ -10,6 +10,7 @@
     "db:init": "wrangler d1 execute kilowott-onboarding --remote --file=schema.sql"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "hono": "^5.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

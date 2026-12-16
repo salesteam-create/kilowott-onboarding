@@ -245,3 +245,11 @@ p { margin: 0 0 12px; }
   .kv { grid-template-columns: 1fr; }
 }
 .stats > .card, .grid-2 > .card, .grid-3 > .card, .grid-2 > div > .card:first-child { margin-top: 0; }
+.dropzone { display: flex; align-items: center; gap: 14px; padding: 22px; border: 1.5px dashed var(--border-strong); border-radius: 10px; background: #fcfbf9; cursor: pointer; }
+.dropzone:hover { border-color: var(--navy); }
+.dropzone svg { width: 28px; height: 28px; color: var(--red); }
+.badge svg, .card-title svg, .label svg, .btn svg { width: 14px; height: 14px; vertical-align: -2px; }
+.btn svg { width: 16px; height: 16px; }
+.small-pills .pill { padding: 5px 12px; font-size: 13.5px; }
+.grid-2 > div > .card:first-child { margin-top: 0; }
+.small svg, p svg, .why svg { width: 16px; height: 16px; vertical-align: -3px; }

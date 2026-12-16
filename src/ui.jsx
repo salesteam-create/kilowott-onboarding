@@ -16,6 +16,7 @@ export const Icon = {
   link: () => <svg {...P}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>,
   eye: () => <svg {...P}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>,
   menu: () => <svg {...P}><path d="M4 7h16M4 12h16M4 17h16"/></svg>,
+  spark: () => <svg {...P}><path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>,
   doc: () => <svg {...P}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>,
 };
 
@@ -138,4 +139,11 @@ export function money(v, cur) {
 }
 export function initials(name) {
   return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+}
+
+const AV = ['#474b55', '#2f5aa8', '#1c8a4a', '#a86400', '#7a3fa0', '#0f7c86', '#b0413e'];
+export function avatarColor(id) { let h = 0; for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return AV[h % AV.length]; }
+export function Avatar({ user, size }) {
+  if (!user) return null;
+  return <span className={`avatar ${size || 'sm'}`} title={user.name} style={{ background: avatarColor(user.id) }}>{initials(user.name)}</span>;
 }

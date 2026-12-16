@@ -45,6 +45,11 @@ Modules: SEO, Paid Ads, Social Media, Website Build, E-commerce (Shopify), HubSp
 - Per-client and all-client status board: % complete, blocked, overdue.
 - Reply to and resolve contract threads; verify access items.
 
+## Team & AI (v1.1)
+
+- Individual accounts with roles (owner, admin, member), invite links, account manager per onboarding, dashboard filter per person.
+- Claude-powered setup from a proposal: summary, services, scope, fee, milestones, accesses with reasons, costs, AI cost estimates, client questions, internal watch-outs. Human review before anything is created. Personal or team Claude API key.
+
 ## Later (v2)
 
 - HubSpot deal pull, auto-drafted finance and delivery emails, Zoho Project creation.

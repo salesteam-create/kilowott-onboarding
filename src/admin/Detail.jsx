@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate, useOutletContext } from 'react-router-dom';
 import { api } from '../api.js';
 import { MODULES, ACCESS_ITEMS, COMPANY_FIELDS, BRAND_FIELDS, STAKEHOLDER_ROLES, AI_BILLING_OPTIONS, accessItemsFor, rid } from '../../shared/catalog.js';
 import { computeSteps, accessSummary, openThreads } from '../../shared/progress.js';
-import { Bar, StatusBadge, Icon, Field, Input, Textarea, Select, StatusIco, ACCESS_STATUS, fmtDate, timeAgo, money, useToast } from '../ui.jsx';
+import { Avatar, Bar, StatusBadge, Icon, Field, Input, Textarea, Select, StatusIco, ACCESS_STATUS, fmtDate, timeAgo, money, useToast } from '../ui.jsx';
 
 const TABS = [
   ['overview', 'Overview'], ['setup', 'Setup'], ['responses', 'Client details'], ['contract', 'Contract'], ['access', 'Access'], ['costs', 'Costs & approvals'],
@@ -34,6 +34,7 @@ export default function Detail() {
         </div>
         <div className="row">
           <a className="btn" href={`/o/${ob.token}`} target="_blank" rel="noreferrer"><Icon.eye />View as client</a>
+          <OwnerSelect ob={ob} onDone={load} />
           <StatusSelect ob={ob} onDone={load} />
         </div>
       </div>
@@ -48,6 +49,50 @@ export default function Detail() {
       {tab === 'costs' && <Costs ob={ob} />}
       {toast}
     </>
+  );
+}
+
+function OwnerSelect({ ob, onDone }) {
+  const { users } = useOutletContext();
+  const owner = users.find((u) => u.id === ob.ownerId);
+  return (
+    <div className="row" style={{ gap: 6 }}>
+      {owner && <Avatar user={owner} />}
+      <select className="select" title="Account manager" style={{ width: 'auto', borderRadius: 999 }} value={ob.ownerId || ''} onChange={async (e) => { await api.put(`/api/admin/onboardings/${ob.id}/owner`, { ownerId: e.target.value }); onDone(); }}>
+        {!ob.ownerId && <option value="">Unassigned</option>}
+        {users.filter((u) => u.active || u.id === ob.ownerId).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function AiBrief({ ob, show }) {
+  const b = (ob.internal || {}).aiBrief;
+  if (!b) return null;
+  const qs = b.clientQuestions || [];
+  const email = `Hi ${ob.clientName} team,
+
+Thank you again for choosing Kilowott. Before we kick off, a few quick questions so we can plan the work properly:
+
+${qs.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+You can also answer these, along with the rest of the onboarding, here: ${location.origin}/o/${ob.token}
+
+Best regards,`;
+  return (
+    <div className="card" style={{ borderColor: 'var(--blue-soft)' }}>
+      <div className="row between mb-8"><div className="card-title" style={{ margin: 0 }}><Icon.spark /> AI brief (internal)</div><span className="muted small">{b.by ? `${b.by}, ` : ''}{b.at ? new Date(b.at).toLocaleDateString() : ''}{b.fileName ? ` · ${b.fileName}` : ''}</span></div>
+      <p>{b.summary}</p>
+      {qs.length > 0 && <>
+        <div className="row between mt-16 mb-8"><div className="label">Questions to ask the client</div><button className="btn sm" onClick={() => { navigator.clipboard.writeText(email); show('Client email draft copied'); }}><Icon.doc />Copy as email</button></div>
+        <ol style={{ paddingLeft: 18, margin: 0 }}>{qs.map((q, i) => <li key={i} className="small" style={{ marginBottom: 4 }}>{q}</li>)}</ol>
+      </>}
+      {(b.internalNotes || []).length + (b.contractFlags || []).length > 0 && <>
+        <div className="label mt-16 mb-8">Watch-outs</div>
+        {(b.internalNotes || []).map((n, i) => <p key={i} className="small" style={{ marginBottom: 4 }}>• {n}</p>)}
+        {(b.contractFlags || []).map((n, i) => <p key={`c${i}`} className="small" style={{ marginBottom: 4 }}>• <b>Contract:</b> {n}</p>)}
+      </>}
+    </div>
   );
 }
 
@@ -73,6 +118,7 @@ function Overview({ ob, prog, acc, reload, show }) {
   return (
     <div className="grid-2" style={{ gridTemplateColumns: '1.3fr 1fr', alignItems: 'start' }}>
       <div>
+        <AiBrief ob={ob} show={show} />
         <div className="card">
           <div className="card-title">Client link</div>
           <p className="muted small">Send this private link to the client. Anyone with the link can view and fill in this onboarding.</p>
