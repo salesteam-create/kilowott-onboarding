@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { Field, Input, Logo } from '../ui.jsx';
+import { Field, Input, Logo, Icon } from '../ui.jsx';
 
 export default function Login() {
   const nav = useNavigate();
@@ -9,6 +9,12 @@ export default function Login() {
   const [f, setF] = useState({ email: '', password: '', name: '', setupKey: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [params] = useSearchParams();
+  // Only return to our own OAuth consent page (used when connecting Claude).
+  const next = params.get('next') || '';
+  const safeNext = next.startsWith('/oauth/authorize?') ? next : '';
+  const done = () => (safeNext ? window.location.assign(safeNext) : nav('/admin'));
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
   useEffect(() => { api.get('/api/auth/state').then(setState).catch(() => setState({ needsSetup: false })); }, []);
   async function submit(e) {
@@ -17,7 +23,7 @@ export default function Login() {
     try {
       if (state.needsSetup) await api.post('/api/auth/setup', f);
       else await api.post('/api/admin/login', { email: f.email, password: f.password });
-      nav('/admin');
+      done();
     } catch (x) { setErr(x.message === 'unauthorized' ? 'Email or password is not correct.' : x.message); }
     setBusy(false);
   }
@@ -37,7 +43,11 @@ export default function Login() {
           </>
         ) : (
           <>
-            <h2 className="mb-16">Welcome back</h2>
+            <h2 className="mb-8">Welcome back</h2>
+            {safeNext && <p className="muted small mb-16">Sign in to connect Claude to your portal account.</p>}
+            <button type="button" className="btn google" onClick={() => setNote('Google sign-in with your Kilowott account is coming once the portal is approved. For now, sign in with your email and password.')}><Icon.google />Continue with Google</button>
+            {note && <p className="small mt-8" style={{ color: 'var(--muted)' }}>{note}</p>}
+            <div className="divider">or with email</div>
             <Field label="Work email"><Input type="email" value={f.email} onChange={set('email')} required autoFocus /></Field>
             <Field label="Password"><Input type="password" value={f.password} onChange={set('password')} required /></Field>
           </>

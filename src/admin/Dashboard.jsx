@@ -17,6 +17,9 @@ export default function Dashboard() {
   const nav = useNavigate();
   const [allRows, setRows] = useState(null);
   const [filter, setFilter] = useState('all');
+  const tipKey = `kw_hide_claude_tip_${me.id}`;
+  const [hideTip, setHideTip] = useState(() => localStorage.getItem(tipKey) === '1');
+  const dismissTip = () => { localStorage.setItem(tipKey, '1'); setHideTip(true); };
   const load = () => api.get('/api/admin/onboardings').then(setRows);
   useEffect(() => { load(); }, []);
 
@@ -59,8 +62,11 @@ export default function Dashboard() {
           <Link to="/admin/new" className="btn primary"><Icon.plus />New onboarding</Link>
         </div>
       </div>
-      {!me.ai.available && (
-        <div className="card flat mb-16 row between wrap"><span className="small"><Icon.spark /> Connect Claude to set up onboardings straight from a proposal.</span><Link className="btn sm" to="/admin/profile">Connect Claude</Link></div>
+      {!me.claude.connected && !hideTip && (
+        <div className="card flat mb-16 row between wrap">
+          <span className="small"><span className="badge blue" style={{ marginRight: 8 }}>Recommended</span><Icon.spark /> Add the portal to your Claude account to set up onboardings straight from a proposal.</span>
+          <div className="row"><button className="btn sm ghost" onClick={dismissTip}>Not now</button><Link className="btn sm" to="/admin/claude">Connect Claude</Link></div>
+        </div>
       )}
 
       <div className="pills mb-8">

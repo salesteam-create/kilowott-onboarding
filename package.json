@@ -7,10 +7,11 @@
     "dev": "vite",
     "build": "vite build && node scripts/embed-assets.mjs",
     "deploy": "npm run build && wrangler deploy",
-    "db:init": "wrangler d1 execute kilowott-onboarding --remote --file=schema.sql"
+    "db:init": "wrangler d1 execute kilowott-onboarding --remote --file=schema.sql",
+    "start": "node server/node.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@hono/node-server": "^2.1.13",
     "hono": "^5.0.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

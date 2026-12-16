@@ -7,10 +7,17 @@ See `SPEC.md` for the product logic.
 ## How it works
 
 - **Team accounts**: each person signs in with their own email and password. The first visit asks for the one-time setup key (the `ADMIN_PASSWORD` secret) to create the owner account. Owners and admins invite people from **Team** (invite links, valid 7 days), change roles, reset passwords and deactivate accounts. Roles: owner, admin (manage team + settings), team member (run onboardings). Each onboarding has an account manager, and the dashboard filters by person.
-- **AI from proposals**: upload a proposal PDF (or paste text) under **New onboarding**. Claude (Opus 5.5) returns a summary, services, scope, fee, milestones, recommended accesses with reasons, third-party and AI costs, questions to ask the client, and internal watch-outs. You review and tick what to keep, then create. The brief stays internal (never sent to the client API) and the client questions can be copied as an email. Each person can connect their own Claude API key (My profile) or use a team key (Agency settings). Keys are AES-GCM encrypted at rest.
 - **Admin** (`/admin`): create an onboarding, pick services (SEO, Ads, Social, Website, Shopify, HubSpot, AI). Each service switches on its own access checklist and cost lines. Edit scope, milestones, costs, AI estimates, contract clauses in the **Setup** tab, then copy the client link.
 - **Client** (`/o/<token>`): private link, 10 guided steps, autosaves, works on mobile.
 - Admin verifies each access item, replies to and resolves contract comments, sees cost decisions, and can copy a pre-filled finance email draft.
+
+- **Claude connector (optional, recommended)**: the portal is also a remote MCP server at `/mcp`. Team members add it as a custom connector in their own Claude account (Team plan: an owner adds it once under Organization settings > Connectors; Pro/Max: Customize > Connectors > Add custom connector). Then they drop a proposal into Claude and ask it to set up the onboarding. Claude does the reading on their own plan and calls the portal's tools to create a draft. No API keys. Tools: `get_onboarding_playbook`, `list_onboardings`, `get_onboarding`, `create_onboarding`, `update_onboarding_brief`, `add_access_items`. Claude cannot send anything to clients, change statuses or delete. Contact and invoicing values are not returned to Claude. Sign-in is OAuth 2.1 (PKCE, dynamic client registration limited to Claude's callback URLs, rotating refresh tokens); members can disconnect on the Claude connector page, and deactivating a member revokes their tokens.
+- **Google sign-in**: the button on the login page is a placeholder until the portal is approved. Email and password sign-in is live.
+
+## Hosting
+
+- **Cloudflare (current)**: `npm run deploy`. Database is D1; apply new files in `migrations/` with `wrangler d1 execute kilowott-onboarding --remote --file=...`.
+- **Railway (ready)**: `Dockerfile` and `railway.json` are included. `server/node.js` runs the same app on Node with a SQLite file. Create a service from the repo, add a volume mounted at `/data`, and set `ADMIN_PASSWORD`, `ENCRYPTION_KEY` and (optionally) `PUBLIC_URL`. The schema is created on first start. Moving data from Cloudflare is a one-off export/import of the D1 tables.
 
 ## Stack
 
@@ -30,11 +37,11 @@ npx wrangler secret put ADMIN_PASSWORD   # change the team password
 
 Apply the schema to a new database with `npm run db:init`, then each file in `migrations/` in order (`npx wrangler d1 execute kilowott-onboarding --remote --file=migrations/002_team_ai.sql`).
 
-Secrets: `ADMIN_PASSWORD` (one-time setup key for the owner account) and `ENCRYPTION_KEY` (signs sessions and encrypts stored Claude keys; do not change it once set, or stored keys and sessions become invalid). Local dev reads them from `.dev.vars`; set `ANTHROPIC_BASE_URL` there to point at a mock.
+Secrets: `ADMIN_PASSWORD` (one-time setup key for the owner account) and `ENCRYPTION_KEY` (signs sessions and consent forms; changing it signs everyone out). Local dev reads them from `.dev.vars`.
 
 ## Security notes
 
 - Clients never type passwords: access is granted through invites, partner access and collaborator requests. A password manager is recommended for exceptions.
 - Client links are long random tokens; admins can reset a link from the Overview tab.
 - Passwords are PBKDF2-SHA256 hashed (100k iterations). Sessions are HMAC-signed, HttpOnly cookies.
-- Claude API keys are encrypted with AES-GCM; the browser never receives them back.
+- Connector tokens are stored only as SHA-256 hashes; authorization codes are single use and expire after 10 minutes.

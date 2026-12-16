@@ -48,7 +48,13 @@ Modules: SEO, Paid Ads, Social Media, Website Build, E-commerce (Shopify), HubSp
 ## Team & AI (v1.1)
 
 - Individual accounts with roles (owner, admin, member), invite links, account manager per onboarding, dashboard filter per person.
-- Claude-powered setup from a proposal: summary, services, scope, fee, milestones, accesses with reasons, costs, AI cost estimates, client questions, internal watch-outs. Human review before anything is created. Personal or team Claude API key.
+- Claude-powered setup from a proposal: summary, services, scope, fee, milestones, accesses with reasons, costs, AI cost estimates, client questions, internal watch-outs. Human review before anything is created. (Replaced in v1.2 by the Claude connector.)
+
+## Claude connector (v1.2)
+- API keys removed. AI help comes from each member's own Claude account through a custom connector (remote MCP + OAuth) pointing at the portal.
+- Optional and recommended: dashboard tip (dismissable), Claude connector page with setup steps for Team and personal plans, connection status and disconnect.
+- Google Workspace sign-in shown as a placeholder; real SSO after approval.
+- Runs on Cloudflare today; Docker/Railway entry point included for the move.
 
 ## Later (v2)
 

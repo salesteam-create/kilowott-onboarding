@@ -53,7 +53,7 @@ export default function Team() {
                 <td>{isAdmin && u.id !== me.id && (u.role !== 'owner' || me.role === 'owner')
                   ? <select className="select sm" style={{ width: 150 }} value={u.role} onChange={(e) => update(u, { role: e.target.value })}>{(me.role === 'owner' ? ROLES : ROLES.slice(0, 2)).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select>
                   : <span className="badge">{ROLES.find((r) => r.value === u.role).label}</span>}</td>
-                <td>{!u.active ? <span className="badge">Deactivated</span> : u.invitePending ? <span className="badge amber">Invite pending</span> : <span className="badge green">Active</span>}{u.hasPersonalKey && <span className="badge blue" style={{ marginLeft: 6 }}>Claude connected</span>}</td>
+                <td>{!u.active ? <span className="badge">Deactivated</span> : u.invitePending ? <span className="badge amber">Invite pending</span> : <span className="badge green">Active</span>}{u.claudeConnected && <span className="badge blue" style={{ marginLeft: 6 }}>Claude connected</span>}</td>
                 <td className="small muted">{u.lastLogin ? fmtDate(u.lastLogin, true) : 'Never'}</td>
                 {isAdmin && <td>{u.id !== me.id && (u.role !== 'owner' || me.role === 'owner') && (
                   <div className="row" style={{ gap: 6 }}>

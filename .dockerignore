@@ -1,0 +1,6 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+data
+worker/assets.gen.js

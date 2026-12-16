@@ -81,7 +81,7 @@ You can also answer these, along with the rest of the onboarding, here: ${locati
 Best regards,`;
   return (
     <div className="card" style={{ borderColor: 'var(--blue-soft)' }}>
-      <div className="row between mb-8"><div className="card-title" style={{ margin: 0 }}><Icon.spark /> AI brief (internal)</div><span className="muted small">{b.by ? `${b.by}, ` : ''}{b.at ? new Date(b.at).toLocaleDateString() : ''}{b.fileName ? ` · ${b.fileName}` : ''}</span></div>
+      <div className="row between mb-8"><div className="card-title" style={{ margin: 0 }}><Icon.spark /> AI brief (internal)</div>{b.via && <span className="badge blue">{b.via}</span>}<span className="muted small">{b.by ? `${b.by}, ` : ''}{b.at ? new Date(b.at).toLocaleDateString() : ''}{b.fileName ? ` · ${b.fileName}` : ''}</span></div>
       <p>{b.summary}</p>
       {qs.length > 0 && <>
         <div className="row between mt-16 mb-8"><div className="label">Questions to ask the client</div><button className="btn sm" onClick={() => { navigator.clipboard.writeText(email); show('Client email draft copied'); }}><Icon.doc />Copy as email</button></div>

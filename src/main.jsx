@@ -12,6 +12,7 @@ import Portal from './client/Portal.jsx';
 import Invite from './admin/Invite.jsx';
 import Team from './admin/Team.jsx';
 import Profile from './admin/Profile.jsx';
+import Connector from './admin/Connector.jsx';
 
 createRoot(document.getElementById('root')).render(
   <BrowserRouter>
@@ -26,6 +27,7 @@ createRoot(document.getElementById('root')).render(
         <Route path="settings" element={<Settings />} />
         <Route path="team" element={<Team />} />
         <Route path="profile" element={<Profile />} />
+        <Route path="claude" element={<Connector />} />
       </Route>
       <Route path="/o/:token" element={<Portal />} />
       <Route path="*" element={<div className="empty"><h2>Page not found</h2></div>} />

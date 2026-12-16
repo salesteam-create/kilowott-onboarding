@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { buildConfig, rid } from '../shared/catalog.js';
 import { computeSteps, accessSummary, openThreads } from '../shared/progress.js';
-import { analyzeProposal, testKey, AiError, AI_MODEL } from './ai.js';
+import { mountOAuth } from './oauth.js';
+import { mountMcp } from './mcp.js';
 import ASSETS from './assets.gen.js';
 
 const app = new Hono();
@@ -40,21 +41,6 @@ async function newPasswordRecord(password) {
   const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
   return { pw_salt: salt, pw_hash: await hashPassword(password, salt) };
 }
-async function aesKey(env) {
-  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`enc:${secretOf(env)}`));
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-async function encryptStr(env, text) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), enc.encode(text));
-  return `${b64(iv)}.${b64(ct)}`;
-}
-async function decryptStr(env, blob) {
-  if (!blob) return null;
-  const [iv, ct] = blob.split('.');
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await aesKey(env), unb64(ct));
-  return new TextDecoder().decode(pt);
-}
 const validPassword = (p) => typeof p === 'string' && p.length >= 10;
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 
@@ -74,7 +60,7 @@ async function sessionUser(c) {
   const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND active = 1').bind(uid).first();
   return u || null;
 }
-const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, lastLogin: u.last_login, createdAt: u.created_at, invitePending: !!u.invite_token, hasPersonalKey: !!u.api_key_enc });
+const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, lastLogin: u.last_login, createdAt: u.created_at, invitePending: !!u.invite_token });
 const isAdminRole = (u) => u.role === 'owner' || u.role === 'admin';
 
 // ---------- db helpers ----------
@@ -233,17 +219,16 @@ const requireAdmin = async (c, next) => (isAdminRole(c.get('user')) ? next() : c
 const actor = (c) => c.get('user').name;
 
 // ---------- me / team ----------
-async function resolveAiKey(c) {
-  const u = c.get('user');
-  if (u.api_key_enc) { try { return { key: await decryptStr(c.env, u.api_key_enc), source: 'personal' }; } catch { /* fall through */ } }
-  const org = await getSetting(c.env.DB, 'ai_org_key', null);
-  if (org && org.enc) { try { return { key: await decryptStr(c.env, org.enc), source: 'team' }; } catch { /* ignore */ } }
-  return { key: null, source: null };
-}
-
 app.get('/api/admin/me', async (c) => {
-  const ai = await resolveAiKey(c);
-  return c.json({ ...publicUser(c.get('user')), ai: { available: !!ai.key, source: ai.source, model: AI_MODEL } });
+  const u = c.get('user');
+  const row = await c.env.DB.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM oauth_tokens WHERE user_id = ? AND kind = 'refresh' AND revoked = 0 AND expires_at > ?").bind(u.id, now()).first();
+  return c.json({ ...publicUser(u), claude: { connected: !!(row && row.n), since: row && row.last } });
+});
+
+// Disconnect every Claude connector session for this person.
+app.delete('/api/admin/me/claude', async (c) => {
+  await c.env.DB.prepare('UPDATE oauth_tokens SET revoked = 1 WHERE user_id = ?').bind(c.get('user').id).run();
+  return c.json({ ok: true });
 });
 
 app.put('/api/admin/me', async (c) => {
@@ -259,21 +244,11 @@ app.put('/api/admin/me', async (c) => {
   return c.json({ ok: true });
 });
 
-async function storeKey(c, apiKey, save) {
-  const key = String(apiKey || '').trim();
-  if (!key) { await save(null); return c.json({ ok: true, removed: true }); }
-  try { await testKey(key, c.env); } catch { return c.json({ error: 'That key did not work with the Claude API. Check it and try again.' }, 400); }
-  await save(await encryptStr(c.env, key));
-  return c.json({ ok: true });
-}
-app.put('/api/admin/me/ai-key', async (c) => {
-  const { apiKey } = await c.req.json();
-  return storeKey(c, apiKey, (blob) => c.env.DB.prepare('UPDATE users SET api_key_enc = ? WHERE id = ?').bind(blob, c.get('user').id).run());
-});
-
 app.get('/api/admin/users', async (c) => {
-  const rows = (await c.env.DB.prepare('SELECT * FROM users ORDER BY active DESC, created_at').all()).results;
-  return c.json(rows.map(publicUser));
+  const db = c.env.DB;
+  const rows = (await db.prepare('SELECT * FROM users ORDER BY active DESC, created_at').all()).results;
+  const linked = new Set((await db.prepare("SELECT DISTINCT user_id FROM oauth_tokens WHERE kind = 'refresh' AND revoked = 0 AND expires_at > ?").bind(now()).all()).results.map((r) => r.user_id));
+  return c.json(rows.map((u) => ({ ...publicUser(u), claudeConnected: linked.has(u.id) })));
 });
 
 app.post('/api/admin/users', requireAdmin, async (c) => {
@@ -301,6 +276,7 @@ app.put('/api/admin/users/:id', requireAdmin, async (c) => {
   if (role === 'owner' && me.role !== 'owner') return c.json({ error: 'Only the owner can make someone an owner.' }, 403);
   await db.prepare('UPDATE users SET role = COALESCE(?, role), active = COALESCE(?, active) WHERE id = ?')
     .bind(role || null, active === undefined ? null : active ? 1 : 0, target.id).run();
+  if (active === false) await db.prepare('UPDATE oauth_tokens SET revoked = 1 WHERE user_id = ?').bind(target.id).run();
   return c.json({ ok: true });
 });
 
@@ -316,8 +292,7 @@ app.post('/api/admin/users/:id/invite', requireAdmin, async (c) => {
 
 // ---------- settings ----------
 app.get('/api/admin/settings', async (c) => {
-  const org = await getSetting(c.env.DB, 'ai_org_key', null);
-  return c.json({ ...(await getAgency(c.env.DB)), hasTeamAiKey: !!(org && org.enc) });
+  return c.json(await getAgency(c.env.DB));
 });
 app.put('/api/admin/settings', requireAdmin, async (c) => {
   const v = await c.req.json();
@@ -325,29 +300,6 @@ app.put('/api/admin/settings', requireAdmin, async (c) => {
   await putSetting(c.env.DB, 'agency', clean);
   return c.json({ ok: true });
 });
-app.put('/api/admin/settings/ai-key', requireAdmin, async (c) => {
-  const { apiKey } = await c.req.json();
-  return storeKey(c, apiKey, (blob) => putSetting(c.env.DB, 'ai_org_key', blob ? { enc: blob, by: actor(c), at: now() } : null));
-});
-
-// ---------- AI ----------
-app.post('/api/admin/ai/analyze', async (c) => {
-  const { key, source } = await resolveAiKey(c);
-  if (!key) return c.json({ error: 'No Claude API key is connected. Add yours in My profile, or ask an admin to add a team key in Agency settings.' }, 400);
-  const body = await c.req.json();
-  const text = String(body.text || '').slice(0, 400000);
-  const pdfBase64 = body.pdfBase64 ? String(body.pdfBase64) : null;
-  if (!text.trim() && !pdfBase64) return c.json({ error: 'Paste the proposal text or upload a PDF.' }, 400);
-  if (pdfBase64 && pdfBase64.length > 30 * 1024 * 1024) return c.json({ error: 'That PDF is too large (max ~20 MB).' }, 400);
-  try {
-    const out = await analyzeProposal({ apiKey: key, env: c.env, text, pdfBase64, fileName: body.fileName, hints: body.hints });
-    return c.json({ ...out, keySource: source, by: actor(c), at: now(), fileName: body.fileName || null });
-  } catch (err) {
-    if (err instanceof AiError) return c.json({ error: err.message }, err.status);
-    return c.json({ error: 'Something went wrong while analysing the proposal.' }, 500);
-  }
-});
-
 // ---------- onboardings ----------
 app.get('/api/admin/onboardings', async (c) => {
   const db = c.env.DB;
@@ -485,15 +437,20 @@ app.delete('/api/admin/onboardings/:id', async (c) => {
 
 app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
 
+// ---------- Claude custom connector (OAuth + MCP) ----------
+mountOAuth(app, { sessionUser, hmac, secretOf });
+mountMcp(app, { getAgency });
+
 // ---------- static frontend (embedded at build time) ----------
-const TYPES = { js: 'application/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', json: 'application/json' };
+const TYPES = { js: 'application/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', svg: 'image/svg+xml', json: 'application/json', png: 'image/png', ico: 'image/x-icon' };
+const binary = (v) => (typeof v === 'object' && v.b64 ? Uint8Array.from(atob(v.b64), (ch) => ch.charCodeAt(0)) : v);
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow' };
 app.get('*', (c) => {
   const path = c.req.path;
   const body = ASSETS[path];
   if (body !== undefined && path !== '/index.html') {
     const ext = path.split('.').pop();
-    return new Response(body, { headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ...SECURITY } });
+    return new Response(binary(body), { headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache', ...SECURITY } });
   }
   return new Response(ASSETS['/index.html'], { headers: { 'Content-Type': TYPES.html, 'Cache-Control': 'no-cache', ...SECURITY } });
 });

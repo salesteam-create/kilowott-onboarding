@@ -20,7 +20,7 @@ export default function AdminLayout() {
   return (
     <div className="shell">
       <div className="mobile-top">
-        <div style={{ fontWeight: 900, fontSize: 20 }}>KILOWOTT</div>
+        <img className="mobile-logo" src="/kilowott-logo.png" alt="Kilowott" />
         <button className="icon-btn" onClick={() => setOpen(!open)}><Icon.menu /></button>
       </div>
       <aside className={`sidebar ${open ? 'open' : ''}`}>
@@ -29,7 +29,9 @@ export default function AdminLayout() {
         {link('/admin/new', <Icon.plus />, 'New onboarding')}
         <div className="nav-label">People</div>
         {link('/admin/team', <Icon.users />, 'Team')}
-        {link('/admin/profile', <Icon.spark />, 'My profile & Claude')}
+        {link('/admin/profile', <Icon.user />, 'My profile')}
+        <div className="nav-label">Claude</div>
+        {link('/admin/claude', <Icon.spark />, <>Claude connector{!me.claude.connected && <span className="nav-dot" title="Recommended" />}</>)}
         <div className="nav-label">Setup</div>
         {link('/admin/settings', <Icon.gear />, 'Agency settings')}
         <div className="sidebar-foot">
