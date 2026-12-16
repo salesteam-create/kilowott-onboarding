@@ -1,0 +1,141 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+
+const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', viewBox: '0 0 24 24' };
+export const Icon = {
+  grid: () => <svg {...P}><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>,
+  plus: () => <svg {...P}><path d="M12 5v14M5 12h14"/></svg>,
+  gear: () => <svg {...P}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>,
+  logout: () => <svg {...P}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>,
+  check: () => <svg {...P} strokeWidth="2.6"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>,
+  x: () => <svg {...P} strokeWidth="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg>,
+  alert: () => <svg {...P} strokeWidth="2.4"><path d="M12 7v6M12 17h.01"/></svg>,
+  trash: () => <svg {...P}><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>,
+  chevron: () => <svg {...P}><path d="M9 6l6 6-6 6"/></svg>,
+  down: () => <svg {...P}><path d="M6 9l6 6 6-6"/></svg>,
+  users: () => <svg {...P}><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></svg>,
+  link: () => <svg {...P}><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>,
+  eye: () => <svg {...P}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>,
+  menu: () => <svg {...P}><path d="M4 7h16M4 12h16M4 17h16"/></svg>,
+  doc: () => <svg {...P}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>,
+};
+
+export function Logo({ sub = 'Client Onboarding' }) {
+  return (
+    <div className="brand">
+      <div className="wordmark">KILOWOTT</div>
+      <div className="sub">{sub}</div>
+    </div>
+  );
+}
+
+export function Field({ label, hint, required, children }) {
+  return (
+    <label className="field">
+      <span>{label}{required && <span className="req">*</span>}</span>
+      {hint && <small>{hint}</small>}
+      {children}
+    </label>
+  );
+}
+
+export function Input({ value, onChange, type = 'text', ...rest }) {
+  return <input className="input" type={type} value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest} />;
+}
+export function Textarea({ value, onChange, ...rest }) {
+  return <textarea className="textarea" value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest} />;
+}
+export function Select({ value, onChange, options, ...rest }) {
+  return (
+    <select className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value)} {...rest}>
+      {options.map((o) => typeof o === 'string' ? <option key={o} value={o}>{o}</option> : <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
+export function Bar({ value, tone }) {
+  return <div className={`bar ${tone || ''}`}><i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div>;
+}
+
+const STATUS = {
+  draft: ['Draft', ''], sent: ['Sent to client', 'blue'], in_progress: ['In progress', 'amber'], submitted: ['Submitted', 'green'], complete: ['Complete', 'navy'], archived: ['Archived', ''],
+};
+export function StatusBadge({ status }) {
+  const [t, tone] = STATUS[status] || [status, ''];
+  return <span className={`badge ${tone}`}><span className="dot" />{t}</span>;
+}
+
+export const ACCESS_STATUS = {
+  pending: { label: 'Waiting', tone: '' },
+  client_done: { label: 'Client says granted', tone: 'blue' },
+  verified: { label: 'Verified', tone: 'green' },
+  issue: { label: 'Needs attention', tone: 'red' },
+  na: { label: 'Not applicable', tone: 'green' },
+};
+
+export function StatusIco({ status }) {
+  const s = status || 'pending';
+  return <span className={`status-ico ${s}`}>{s === 'verified' || s === 'na' ? <Icon.check /> : s === 'issue' ? <Icon.alert /> : s === 'client_done' ? <Icon.check /> : null}</span>;
+}
+
+export function useToast() {
+  const [msg, setMsg] = useState(null);
+  const t = useRef();
+  const show = useCallback((m) => { setMsg(m); clearTimeout(t.current); t.current = setTimeout(() => setMsg(null), 2400); }, []);
+  const node = msg ? <div className="toast">{msg}</div> : null;
+  return [node, show];
+}
+
+// Debounced autosave: returns [state, setState(patch), saveState]
+export function useAutosave(initial, save, delay = 700) {
+  const [state, setState] = useState(initial || {});
+  const [status, setStatus] = useState('idle');
+  const pending = useRef(null);
+  const timer = useRef();
+  const flush = useCallback(async () => {
+    if (!pending.current) return;
+    const patch = pending.current; pending.current = null;
+    setStatus('saving');
+    try { await save(patch); setStatus('saved'); } catch { setStatus('error'); }
+  }, [save]);
+  const update = useCallback((patch) => {
+    setState((s) => ({ ...s, ...patch }));
+    pending.current = { ...(pending.current || {}), ...patch };
+    setStatus('dirty');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, delay);
+  }, [flush, delay]);
+  useEffect(() => () => { clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    const h = () => { if (pending.current) flush(); };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [flush]);
+  return [state, update, status, flush];
+}
+
+export function SaveStatus({ status }) {
+  const t = { idle: '', dirty: 'Unsaved…', saving: 'Saving…', saved: 'All changes saved', error: 'Could not save. Check connection' }[status];
+  return <span className="saving" style={status === 'error' ? { color: 'var(--red)' } : null}>{t}</span>;
+}
+
+export function fmtDate(iso, withTime) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {}) });
+}
+export function timeAgo(iso) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+export function money(v, cur) {
+  if (v === '' || v === null || v === undefined) return '';
+  const n = Number(String(v).replace(/[^0-9.]/g, ''));
+  if (!isFinite(n) || String(v).match(/[a-zA-Z]/)) return String(v);
+  try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: 0 }).format(n); } catch { return `${cur} ${n}`; }
+}
+export function initials(name) {
+  return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+}

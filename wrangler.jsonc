@@ -1,0 +1,10 @@
+{
+  "name": "kilowott-onboarding",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "account_id": "c5b7c39592160297f68c9eadcf1f9fbc",
+  "send_metrics": false,
+    "d1_databases": [
+    { "binding": "DB", "database_name": "kilowott-onboarding", "database_id": "ea94e1cb-700d-41e6-a4a5-6b9ab617dd16" }
+  ]
+}
